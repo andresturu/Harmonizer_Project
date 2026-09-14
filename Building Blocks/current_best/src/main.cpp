@@ -5,6 +5,7 @@
 #include "voice.h"
 #include "keypad.h"
 #include "pitchreader.h"
+#include "volumescaling.h"
 
 const esp_partition_t *audio_partition = nullptr;
 
@@ -23,11 +24,11 @@ Yin yin; //for pitch reader
 const int num_voices = 10;
 Voice voices[num_voices] {
   {{ 0,  3,  0,  0}},   //3 minor third
-  {{ 0,  4,  0,  0}},   // 4 major third
-  {{ 6, 0,  0,  0}},   // 5 tritone above
-  {{  7, 0,  0,  0}},   // 6 P5
-  {{ 0,  0,  9, 0}}, // 7 major 6
-  {{ 0,  0,  10, 0}},   // 8 minor7
+  {{ 3,  7,  10,  0}},   // minor 7 chord
+  {{ 4, 7,  10,  0}},   // dominant 7 chord
+  {{ 3, 7, 10, 14}},   // minor 9 chord
+  {{ 3,  6,  9, 14}}, // diminished 9 chord
+  {{ 4,  7,  11, 14}},   // major 9 chord
   {{ 0,  0,  11, 0}},   // 9 major7
   {{ 0,  0,  0, 14}},   // * major9
   {{ 0,  0,  0, 14}},   // diminished9
@@ -99,9 +100,13 @@ void setup() {
 }
 
 void loop() {
+  static int pendingVoiceIndex = -1; // voice activation waiting on a valid pitch reading
   size_t bytesRead, bytesWritten;
   // Pace execution using I2S timing
   i2s_read(i2s_num, sample_buffer, i2s_bytes, &bytesRead, portMAX_DELAY);
+
+    // calculate harmony_gain for harmonizer output in realistic logarithmic/dB scale
+  float harmony_gain = get_scaled_amplitude(sample_buffer, sample_count);
 
   float pitch_freq = Yin_getPitch(&yin,(int32_t*) sample_buffer);
   int curr_midi_note = find_midi_note(pitch_freq);
@@ -122,11 +127,25 @@ void loop() {
     else
     {
       int desired_voice_index = keyevent.keyID-3; //might require changing in the future
-      activate_voice(voices, desired_voice_index, curr_midi_note);
+      if (curr_midi_note != -1) {
+        activate_voice(voices, desired_voice_index, curr_midi_note);
+      } else {
+        pendingVoiceIndex = desired_voice_index; // wait for a valid pitch to activate against
+      }
     }
   }
- 
+
+  if (pendingVoiceIndex != -1 && curr_midi_note != -1) {
+    activate_voice(voices, pendingVoiceIndex, curr_midi_note);
+    pendingVoiceIndex = -1;
+  }
+
   processAudio(voices, num_voices);
+
+   // scale harmonizer output based on calculated gain, wondering if sample_buffer is getting used way too much
+  for (int i = 0; i < sample_count; i++) {
+    sample_buffer[i] *= harmony_gain;
+  }
 
   i2s_write(i2s_num, sample_buffer, i2s_bytes, &bytesWritten, portMAX_DELAY);
 }
