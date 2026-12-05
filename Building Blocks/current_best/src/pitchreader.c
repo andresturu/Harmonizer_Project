@@ -30,6 +30,8 @@ void Yin_difference(Yin *yin, int32_t* buffer){
 	}
 }
 
+//testing git
+
 
 /**
  * Step 2: Calculate the cumulative mean on the normalised difference calculated in step 1
